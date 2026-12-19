@@ -1,6 +1,6 @@
 # Tank Playground
 
-An LLM plays one-player Battle City through a dedicated Chrome window. Start with **state** for real-time play. Use **screen** to let a vision model choose every move from screenshots on an unmodified site.
+One or two LLMs play Battle City in a dedicated Chrome window. Start with **state** for real-time play. Use **screen** to let a vision model choose every move from screenshots on an unmodified site.
 
 ## Start
 
@@ -18,7 +18,27 @@ npm start -- state --limit 10
 npm start -- screen --limit 10
 ```
 
-Run one command at a time. The bot opens the game, starts a single-player session and logs decisions and response times. **Each run can incur API charges.** The default cap is 10 requests, including discarded replies. The browser closes when the run ends. Press Ctrl+C to stop early.
+Run one command at a time. The bot opens the game, starts a single-player session by default and logs decisions and response times. **Each run can incur API charges.** The default cap is 10 requests, including discarded replies. The browser closes when the run ends. Press Ctrl+C to stop early.
+
+### Two-player co-op
+
+Keep the existing `OPENAI_*` settings for player 1. Add `PLAYER2_OPENAI_MODEL` to `.env` with the second model's ID. Both models must support strict JSON Schema and both need image input for screen mode.
+
+```dotenv
+PLAYER2_OPENAI_MODEL=your-second-model
+```
+
+Player 2 uses the same endpoint and API key by default. To use a different provider, also set `PLAYER2_OPENAI_BASE_URL` and `PLAYER2_OPENAI_API_KEY`. A different endpoint requires its own explicit key. See [.env.example](.env.example).
+
+```sh
+npm start -- state --players 2 --limit 10
+npm start -- screen --players 2 --limit 10
+```
+
+**Both players share the request cap.** Co-op requires at least two calls. In state mode each model plans independently, so a faster model may use more calls. In screen mode each turn uses two calls in parallel. A limit of 10 allows five turns, and an odd limit leaves one call unused.
+
+- **State** starts the tanks on opposite approaches to the base. Each model sees its own tank as `player` and the other as `teammate`. The surviving tank keeps playing if the other runs out of lives. The bot corrects two Battle-Tank issues in the co-op tab only. It makes [player 2's shots](https://github.com/d4vucat/Battle-Tank/blob/31b338e2367a2c7ad33758e843963d78808bf3bf/js/main.js#L139-L147) damage enemies and preserves two-player selection when the game [recreates the menu between stages](https://github.com/d4vucat/Battle-Tank/blob/31b338e2367a2c7ad33758e843963d78808bf3bf/js/main.js#L313-L330). No game files change.
+- **Screen** selects 2 PLAYERS from the [normal menu](https://www.battlecityplay.com/1985/) and waits for both tanks. Player 1 controls gold, player 2 green. Both models see the same frames and their own previous action. Play stays paused until both answer, then the bot holds both sets of controls together.
 
 ### Real-time play
 
@@ -38,7 +58,7 @@ The controller aims for a 20 ms loop and keeps playing while the model responds.
 
 `screen` targets [BattleCityPlay 1985, level 1](https://www.battlecityplay.com/1985/?level=1) and its [default controls](https://www.battlecityplay.com/controls/). The bot uses visible page controls, game-area screenshots and keyboard input. It waits for the level's gray border, bricks and gold tank. It captures the live board and clicks Pause immediately afterward. **A black display while the model thinks is expected.**
 
-The model gets the current game image and, after the first step, the preceding image and last action. It selects a direction or stay, whether to fire, and whether the game has ended. The bot resumes for a nominal 250 ms per action. Capture and browser overhead add game time. Ten calls cover roughly 2.5 seconds of commanded input. This mode is slower, uses image tokens and depends on the site's layout, colors and pause behavior. The model can misread game over or miss a projectile.
+The model gets the current game image and, after the first step, the preceding image and last action. It selects a direction or stay, whether to fire, and whether the game has ended. The bot resumes for a nominal 250 ms per action. Capture and browser overhead add game time. Ten solo calls cover roughly 2.5 seconds of commanded input. This mode is slower, uses image tokens and depends on the site's layout, colors and pause behavior. The model can misread game over or miss a projectile.
 
 ### Configuration and checks
 
@@ -50,6 +70,6 @@ The model gets the current game image and, after the first step, the preceding i
 
 The adapter targets [d4vucat/Battle-Tank](https://github.com/d4vucat/Battle-Tank/tree/31b338e2367a2c7ad33758e843963d78808bf3bf). The [README](https://github.com/d4vucat/Battle-Tank/blob/31b338e2367a2c7ad33758e843963d78808bf3bf/README.md) describes running it without a build. These details come from the source at `31b338e`. The game defines its own `Map` constructor, so the adapter reads the snapshot as a JSON string to avoid breaking Playwright’s object serialization.
 
-- **Observe.** The [page](https://github.com/d4vucat/Battle-Tank/blob/31b338e2367a2c7ad33758e843963d78808bf3bf/index.html#L10-L24) loads classic scripts. Read [globals](https://github.com/d4vucat/Battle-Tank/blob/31b338e2367a2c7ad33758e843963d78808bf3bf/js/main.js#L9-L36) in one snapshot. Select scalar fields from `player1`, `enemyArray`, `bulletArray` and `prop`. Keep the live [`map.mapLevel[row][col]`](https://github.com/d4vucat/Battle-Tank/blob/31b338e2367a2c7ad33758e843963d78808bf3bf/js/map.js#L2-L29) locally. Subtract the board offset (32, 16) from pixel coordinates. The 26 × 26 grid uses 16 px tiles, so a [32 px tank](https://github.com/d4vucat/Battle-Tank/blob/31b338e2367a2c7ad33758e843963d78808bf3bf/js/tank.js#L5-L17) needs two tiles of clearance.
-- **Control.** Press Enter from the one-player menu. Wait for `gameState === GAME_STATE_START`. Hold one WASD key at a time. [Movement updates facing on a tick](https://github.com/d4vucat/Battle-Tank/blob/31b338e2367a2c7ad33758e843963d78808bf3bf/js/main.js#L186-L203), while [Space fires on keydown](https://github.com/d4vucat/Battle-Tank/blob/31b338e2367a2c7ad33758e843963d78808bf3bf/js/main.js#L119-L158). Confirm `player1.dir` after turning and [`!player1.isShooting`](https://github.com/d4vucat/Battle-Tank/blob/31b338e2367a2c7ad33758e843963d78808bf3bf/js/tank.js#L106-L138) before tapping Space. Veto shots toward an exposed base. [Even friendly fire can end the game](https://github.com/d4vucat/Battle-Tank/blob/31b338e2367a2c7ad33758e843963d78808bf3bf/js/Collision.js#L118-L193).
+- **Observe.** The [page](https://github.com/d4vucat/Battle-Tank/blob/31b338e2367a2c7ad33758e843963d78808bf3bf/index.html#L10-L24) loads classic scripts. Read [globals](https://github.com/d4vucat/Battle-Tank/blob/31b338e2367a2c7ad33758e843963d78808bf3bf/js/main.js#L9-L36) in one snapshot. Select scalar fields from `player1`, `player2`, `enemyArray`, `bulletArray` and `prop`. Keep the live [`map.mapLevel[row][col]`](https://github.com/d4vucat/Battle-Tank/blob/31b338e2367a2c7ad33758e843963d78808bf3bf/js/map.js#L2-L29) locally. Subtract the board offset (32, 16) from pixel coordinates. The 26 × 26 grid uses 16 px tiles, so a [32 px tank](https://github.com/d4vucat/Battle-Tank/blob/31b338e2367a2c7ad33758e843963d78808bf3bf/js/tank.js#L5-L17) needs two tiles of clearance.
+- **Control.** For co-op, select two players with ArrowDown. Press Enter to start. Wait for `gameState === GAME_STATE_START`. Use WASD for player 1 and the arrow keys for player 2. [Movement updates facing on a tick](https://github.com/d4vucat/Battle-Tank/blob/31b338e2367a2c7ad33758e843963d78808bf3bf/js/main.js#L186-L203), while [Space fires on keydown](https://github.com/d4vucat/Battle-Tank/blob/31b338e2367a2c7ad33758e843963d78808bf3bf/js/main.js#L119-L158). Confirm the tank’s direction after turning and [shot availability](https://github.com/d4vucat/Battle-Tank/blob/31b338e2367a2c7ad33758e843963d78808bf3bf/js/tank.js#L106-L138) before tapping Space for player 1 or Enter for player 2. Veto shots toward an exposed base. [Even friendly fire can end the game](https://github.com/d4vucat/Battle-Tank/blob/31b338e2367a2c7ad33758e843963d78808bf3bf/js/Collision.js#L118-L193).
 - **React locally.** The [20 ms loop](https://github.com/d4vucat/Battle-Tank/blob/31b338e2367a2c7ad33758e843963d78808bf3bf/js/main.js#L31-L37) advances [bullets by 3 px per tick](https://github.com/d4vucat/Battle-Tank/blob/31b338e2367a2c7ad33758e843963d78808bf3bf/js/bullet.js#L2-L31). A bullet can cross a tank width in 11 ticks, roughly 220 ms at nominal speed. Waiting for an API reply before dodging risks losing that entire window.

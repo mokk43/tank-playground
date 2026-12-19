@@ -8,13 +8,15 @@ export function readBoard() {
   if (!g.map?.mapLevel || g.gameState !== g.GAME_STATE_START) return null;
   const pos = o => ({ x: o.x - g.map.offsetX, y: o.y - g.map.offsetY });
   const entity = o => ({ ...pos(o), dir: ['up', 'down', 'left', 'right'][o.dir] });
-  const p = g.player1;
+  const tank = p => ({
+    ...entity(p), lives: p.lives, protected: p.isProtected, destroyed: p.isDestroyed, ready: !p.isShooting,
+  });
   const enemies = g.enemyArray.filter(e => !e.isDestroyed)
     .map(e => ({ ...entity(e), lives: e.lives }));
   return JSON.stringify({
-    level: g.level, lives: p.lives, gameOver: g.isGameOver || p.lives <= 0,
+    level: g.level, gameOver: g.isGameOver || (g.player1.lives <= 0 && (g.player2?.lives ?? 0) <= 0),
     tiles: g.map.mapLevel, remaining: g.maxEnemy - g.appearEnemy + enemies.length,
-    player: { ...entity(p), protected: p.isProtected, destroyed: p.isDestroyed, ready: !p.isShooting },
+    player: tank(g.player1), player2: g.player2 && tank(g.player2),
     enemies,
     bullets: g.bulletArray.filter(b => b.owner?.isAI && !b.isDestroyed).map(entity),
     prop: g.prop && !g.prop.isDestroyed ? {
@@ -31,10 +33,11 @@ const passable = t => t === 0 || t === 3 || t === 5;
 const center = ({ x, y }) => ({ column: Math.round(x / TILE) + 1, row: Math.round(y / TILE) + 1 });
 const distance = (a, b) => Math.abs(a.column - b.column) + Math.abs(a.row - b.row);
 
-export function summarize({ level, lives, remaining, player, enemies, prop, tiles }) {
+export function summarize({ level, remaining, player, teammate, enemies, prop, tiles }) {
   return {
-    level, lives, remaining,
+    level, lives: player.lives, remaining,
     player: { ...center(player), dir: player.dir, protected: player.protected },
+    teammate: teammate && { ...center(teammate), dir: teammate.dir, lives: teammate.lives, destroyed: teammate.destroyed },
     enemies: enemies.map(e => ({ ...center(e), dir: e.dir, lives: e.lives })),
     prop: prop && { ...center(prop), type: prop.type },
     terrain: tiles.map(row => row.map(t => '.b#.~...HH'[t] ?? '.').join('')),
@@ -160,7 +163,7 @@ function evade({ player, tiles, bullets }, planned) {
 
 export function decide(board, goal) {
   const { player, prop, enemies } = board;
-  if (board.gameOver || player.destroyed) return { move: 'stay', fire: false };
+  if (board.gameOver || player.destroyed || player.lives <= 0) return { move: 'stay', fire: false };
   let target = goal;
   if (goal.mode === 'hunt' && enemies.length) {
     target = enemies.map(center).sort((a, b) => distance(a, goal) - distance(b, goal))[0];

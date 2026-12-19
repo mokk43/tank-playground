@@ -1,6 +1,6 @@
 # Tank Playground
 
-Build and test the bot for existing single-player web games. Keep game code and assets outside this repository. See [README.md](README.md) for setup, supported targets and links to the game source.
+Build and test the bot for existing single-player and local co-op web games. Keep game code and assets outside this repository. See [README.md](README.md) for setup, supported targets and links to the game source.
 
 ## Preserve the two control modes
 

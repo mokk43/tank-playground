@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createModel } from '../src/model.js';
+import { createModel, createPlayers } from '../src/model.js';
 
 const schema = {
   type: 'object', properties: { move: { type: 'string', enum: ['up', 'stay'] } },
@@ -12,6 +12,36 @@ const model = () => createModel({
 function reply(content) {
   return Response.json({ choices: [{ finish_reason: 'stop', message: { content } }] });
 }
+
+test('solo play ignores player 2 settings and co-op requires a second model', () => {
+  const env = { OPENAI_API_KEY: 'first', PLAYER2_OPENAI_BASE_URL: 'invalid' };
+  const { signal } = new AbortController();
+  const players = createPlayers(env, signal, false);
+  assert.deepEqual(players.map(p => p.model), ['gpt-5.4-mini']);
+  assert.throws(() => createPlayers(env, signal, true), /PLAYER2_OPENAI_MODEL/);
+});
+
+test('player 2 shares credentials only at the same endpoint', async t => {
+  const fetch = t.mock.method(globalThis, 'fetch', async () => reply('{"move":"up"}'));
+  const { signal } = new AbortController();
+  const env = {
+    OPENAI_API_KEY: 'first', OPENAI_MODEL: 'model-1', OPENAI_BASE_URL: 'https://one.invalid/v1/',
+    PLAYER2_OPENAI_MODEL: 'model-2',
+  };
+  const request = { prompt: 'Take a turn', schema };
+  const players = createPlayers(env, signal, true);
+  await Promise.all(players.map(p => p.ask(request)));
+  env.PLAYER2_OPENAI_BASE_URL = 'https://two.invalid/v1';
+  assert.throws(() => createPlayers(env, signal, true), /PLAYER2_OPENAI_API_KEY/);
+  env.PLAYER2_OPENAI_API_KEY = 'second';
+  await createPlayers(env, signal, true)[1].ask(request);
+  assert.deepEqual(fetch.mock.calls.map(({ arguments: [url, init] }) =>
+    [url.href, init.headers.Authorization, JSON.parse(init.body).model]), [
+    ['https://one.invalid/v1/chat/completions', 'Bearer first', 'model-1'],
+    ['https://one.invalid/v1/chat/completions', 'Bearer first', 'model-2'],
+    ['https://two.invalid/v1/chat/completions', 'Bearer second', 'model-2'],
+  ]);
+});
 
 test('text and vision decisions use the configured chat endpoint and strict schema', async t => {
   const fetch = t.mock.method(globalThis, 'fetch', async () => reply('{"move":"up"}'));

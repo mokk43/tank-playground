@@ -12,9 +12,34 @@ function getValidator(schema) {
   return validate;
 }
 
+function chatEndpoint(baseURL) {
+  return new URL(baseURL.replace(/\/+$/, '') + '/chat/completions');
+}
+
+export function createPlayers(env, signal, twoPlayer) {
+  const key = env.OPENAI_API_KEY;
+  const model = env.OPENAI_MODEL || 'gpt-5.4-mini';
+  const baseURL = env.OPENAI_BASE_URL || 'https://api.openai.com/v1';
+  const players = [{ model, ask: createModel({ key, model, baseURL, signal }) }];
+  if (!twoPlayer) return players;
+
+  const secondModel = env.PLAYER2_OPENAI_MODEL?.trim();
+  if (!secondModel) throw new Error('Set PLAYER2_OPENAI_MODEL in .env or your shell for two-player games.');
+  const secondURL = env.PLAYER2_OPENAI_BASE_URL || baseURL;
+  const secondKey = env.PLAYER2_OPENAI_API_KEY?.trim();
+  if (!secondKey && chatEndpoint(secondURL).href !== chatEndpoint(baseURL).href) {
+    throw new Error('Set PLAYER2_OPENAI_API_KEY when using a different endpoint for player 2.');
+  }
+  players.push({
+    model: secondModel,
+    ask: createModel({ key: secondKey || key, model: secondModel, baseURL: secondURL, signal }),
+  });
+  return players;
+}
+
 export function createModel({ key, model, baseURL, signal }) {
   if (!key) throw new Error('Set OPENAI_API_KEY in .env or your shell. See .env.example.');
-  const endpoint = new URL(baseURL.replace(/\/+$/, '') + '/chat/completions');
+  const endpoint = chatEndpoint(baseURL);
 
   return async function ask({ prompt, images = [], schema }) {
     const validate = getValidator(schema);
