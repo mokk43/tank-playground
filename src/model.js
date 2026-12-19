@@ -40,9 +40,15 @@ export function createPlayers(env, signal, twoPlayer) {
 export function createModel({ key, model, baseURL, signal }) {
   if (!key) throw new Error('Set OPENAI_API_KEY in .env or your shell. See .env.example.');
   const endpoint = chatEndpoint(baseURL);
+  // Model Studio supports JSON objects for Qwen3.5 Flash only with thinking off.
+  const qwenFlash = endpoint.hostname.endsWith('.aliyuncs.com')
+    && (model === 'qwen3.5-flash' || model === 'qwen3.5-flash-2026-02-23');
 
   return async function ask({ prompt, images = [], schema }) {
     const validate = getValidator(schema);
+    if (qwenFlash) {
+      prompt += `\nReturn only a JSON object matching this schema: ${JSON.stringify(schema)}`;
+    }
     const content = images.length ? [
       { type: 'text', text: prompt },
       ...images.map(png => ({
@@ -57,7 +63,9 @@ export function createModel({ key, model, baseURL, signal }) {
       body: JSON.stringify({
         model,
         messages: [{ role: 'user', content }],
-        response_format: { type: 'json_schema', json_schema: { name: 'decision', strict: true, schema } },
+        ...(qwenFlash
+          ? { enable_thinking: false, response_format: { type: 'json_object' } }
+          : { response_format: { type: 'json_schema', json_schema: { name: 'decision', strict: true, schema } } }),
       }),
     });
     if (!response.ok) {

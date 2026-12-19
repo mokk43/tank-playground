@@ -43,6 +43,35 @@ test('player 2 shares credentials only at the same endpoint', async t => {
   ]);
 });
 
+test('Alibaba Qwen3.5 Flash uses non-thinking JSON mode for P2 text and images only', async t => {
+  const env = {
+    OPENAI_API_KEY: 'first', OPENAI_BASE_URL: 'https://one.invalid/v1',
+    PLAYER2_OPENAI_MODEL: 'qwen3.5-flash', PLAYER2_OPENAI_API_KEY: 'second',
+    PLAYER2_OPENAI_BASE_URL: 'https://example.cn-beijing.maas.aliyuncs.com/compatible-mode/v1',
+  };
+  const [first, second] = createPlayers(env, new AbortController().signal, true);
+  const fetch = t.mock.method(globalThis, 'fetch', async () => reply('{"move":"up"}'));
+  const request = { prompt: 'Play as Player 2', schema };
+  await first.ask({ prompt: 'Play as Player 1', schema });
+  assert.deepEqual(await second.ask(request), { move: 'up' });
+  await second.ask({ ...request, images: [Buffer.from('png')] });
+  const [p1, text, vision] = fetch.mock.calls.map(call => JSON.parse(call.arguments[1].body));
+  assert.equal(p1.response_format.type, 'json_schema');
+  assert.ok(!('enable_thinking' in p1));
+  for (const body of [text, vision]) {
+    assert.deepEqual(body.response_format, { type: 'json_object' });
+    assert.equal(body.enable_thinking, false);
+  }
+  assert.ok(text.messages[0].content.includes(request.prompt));
+  assert.match(text.messages[0].content, /JSON/);
+  assert.ok(text.messages[0].content.includes(JSON.stringify(schema)));
+  assert.equal(vision.messages[0].content[0].text, text.messages[0].content);
+  assert.equal(vision.messages[0].content[1].image_url.url, 'data:image/png;base64,cG5n');
+  fetch.mock.mockImplementationOnce(async () => reply('{"move":"Escape"}'));
+  await assert.rejects(second.ask(request), /Invalid decision/);
+  assert.equal(fetch.mock.callCount(), 4);
+});
+
 test('text and vision decisions use the configured chat endpoint and strict schema', async t => {
   const fetch = t.mock.method(globalThis, 'fetch', async () => reply('{"move":"up"}'));
   const ask = model();

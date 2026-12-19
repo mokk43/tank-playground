@@ -22,13 +22,15 @@ Run one command at a time. The bot opens the game, starts a single-player sessio
 
 ### Two-player co-op
 
-Keep the existing `OPENAI_*` settings for player 1. Add `PLAYER2_OPENAI_MODEL` to `.env` with the second model's ID. Both models must support strict JSON Schema and both need image input for screen mode.
+Keep the existing `OPENAI_*` settings for player 1. Add `PLAYER2_OPENAI_MODEL` to `.env` with the second model's ID. Screen mode requires image input from both models.
 
 ```dotenv
-PLAYER2_OPENAI_MODEL=your-second-model
+PLAYER2_OPENAI_MODEL=qwen3.5-flash
+PLAYER2_OPENAI_BASE_URL=https://<workspace-id>.cn-beijing.maas.aliyuncs.com/compatible-mode/v1
+PLAYER2_OPENAI_API_KEY=<your-model-studio-key>
 ```
 
-Player 2 uses the same endpoint and API key by default. To use a different provider, also set `PLAYER2_OPENAI_BASE_URL` and `PLAYER2_OPENAI_API_KEY`. A different endpoint requires its own explicit key. See [.env.example](.env.example).
+This example uses Alibaba Cloud Model Studio in Beijing. Replace the host with your [workspace's API host](https://help.aliyun.com/zh/model-studio/base-url) and supply its key. When both players use the same endpoint, you can omit the second URL and key. A different endpoint requires its own explicit key. See [.env.example](.env.example).
 
 ```sh
 npm start -- state --players 2 --limit 10
@@ -62,7 +64,7 @@ The model gets the current game image and, after the first step, the preceding i
 
 ### Configuration and checks
 
-- `OPENAI_BASE_URL` defaults to `https://api.openai.com/v1`. The Node process sends the key to the configured endpoint. Use a trusted provider with [Chat Completions and strict JSON Schema](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create). Set `OPENAI_MODEL` to a supported model. Screen mode also needs [image input](https://developers.openai.com/api/docs/guides/images-vision).
+- `OPENAI_BASE_URL` defaults to `https://api.openai.com/v1`. The Node process sends the key to the configured endpoint. Use a trusted provider with [Chat Completions](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create). The bot requests strict JSON Schema by default. For Alibaba Cloud's `qwen3.5-flash`, it automatically disables thinking and requests [JSON Object mode](https://www.alibabacloud.com/help/en/model-studio/qwen-structured-output). The bot validates every reply against the same decision schema locally.
 - Without Chrome, run `npx playwright install chromium` and set `BROWSER_CHANNEL=chromium` in `.env`. For browser tests set the same variable in your shell.
 - `npm test` checks model requests, input validation, aiming, dodging, navigation and the screen loop. `npm run test:browser` runs both adapters in headless Chrome against synthetic pages. Neither suite needs an API key or accesses a game site.
 
